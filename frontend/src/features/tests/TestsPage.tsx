@@ -22,7 +22,6 @@ import {
   Check,
   Award,
   Layers,
-  TrendingUp,
   Printer,
   Sparkles,
   Trash2,
@@ -37,7 +36,6 @@ import {
   TestUpdatePayload,
   QCEvaluationResponse,
   SpecimenClearanceDossier,
-  InstrumentQCReport,
   BatchTestCreatePayload,
   BatchTestCreateResponse,
   TestQualityMetricsResponse,
@@ -80,10 +78,6 @@ export const TestsPage: React.FC<{ initialAssayId?: number }> = ({ initialAssayI
   const [isCoAOpen, setIsCoAOpen] = useState(false);
   const [coADossier, setCoADossier] = useState<SpecimenClearanceDossier | null>(null);
   const [coALoading, setCoALoading] = useState(false);
-
-  const [isDriftOpen, setIsDriftOpen] = useState(false);
-  const [driftReports, setDriftReports] = useState<InstrumentQCReport[]>([]);
-  const [driftLoading, setDriftLoading] = useState(false);
 
   const [isBatchOpen, setIsBatchOpen] = useState(false);
   const [selectedBatchSamples, setSelectedBatchSamples] = useState<number[]>([]);
@@ -248,21 +242,6 @@ export const TestsPage: React.FC<{ initialAssayId?: number }> = ({ initialAssayI
       setError(msg);
     } finally {
       setCoALoading(false);
-    }
-  };
-
-  // Phase 2: Open Instrument Drift Analytics
-  const handleOpenDrift = async () => {
-    setIsDriftOpen(true);
-    setDriftLoading(true);
-    try {
-      const reports = await testsService.getInstrumentDrift();
-      setDriftReports(reports);
-    } catch (err: unknown) {
-      const msg = err instanceof Error ? err.message : 'Failed to load statistical QC reports.';
-      setError(msg);
-    } finally {
-      setDriftLoading(false);
     }
   };
 
@@ -458,20 +437,11 @@ export const TestsPage: React.FC<{ initialAssayId?: number }> = ({ initialAssayI
             Laboratory Quality & Analytical Testing
           </h2>
           <p style={{ fontSize: '13px', color: 'var(--color-muted)', marginTop: '2px' }}>
-            Phase 3 Operational Intelligence: Interactive capillary electropherogram observatory, live QC decision thresholds, Certificate of Analysis release, and statistical drift monitoring.
+            Phase 3 Operational Intelligence: Interactive capillary electropherogram observatory, live QC decision thresholds, and Certificate of Analysis release.
           </p>
         </div>
 
         <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
-          <button
-            type="button"
-            className="btn btn-secondary"
-            onClick={handleOpenDrift}
-            style={{ display: 'flex', alignItems: 'center', gap: '6px' }}
-          >
-            <TrendingUp size={15} color="var(--color-teal)" />
-            Instrument Drift
-          </button>
           <button disabled={!canWrite}
             type="button"
             className="btn btn-secondary"
@@ -1764,139 +1734,6 @@ export const TestsPage: React.FC<{ initialAssayId?: number }> = ({ initialAssayI
                       Close Certificate
                     </button>
                   </div>
-                </div>
-              </div>
-            )}
-          </div>
-        </div>
-      )}
-
-      {/* ========================================================================= */}
-      {/* Modal: Phase 2 Statistical QC & Instrument Drift Monitoring               */}
-      {/* ========================================================================= */}
-      {isDriftOpen && (
-        <div style={{
-          position: 'fixed',
-          top: 0,
-          left: 0,
-          right: 0,
-          bottom: 0,
-          backgroundColor: 'rgba(23, 43, 58, 0.65)',
-          display: 'flex',
-          alignItems: 'center',
-          justifyContent: 'center',
-          zIndex: 1000,
-          padding: '20px',
-        }}>
-          <div className="card" style={{ maxWidth: '800px', width: '100%', maxHeight: '92vh', overflowY: 'auto', padding: '26px' }}>
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', borderBottom: '1px solid var(--color-border)', paddingBottom: '14px', marginBottom: '18px' }}>
-              <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
-                <TrendingUp size={24} color="var(--color-teal)" />
-                <div>
-                  <h3 style={{ fontSize: '18px', fontWeight: 700, color: 'var(--color-ink)' }}>
-                    Instrument Precision & Calibration Drift Analytics
-                  </h3>
-                  <div style={{ fontSize: '12px', color: 'var(--color-muted)' }}>
-                    Statistical process control (SPC), Levey-Jennings monitoring, and Westgard rule tracking
-                  </div>
-                </div>
-              </div>
-              <button
-                type="button"
-                onClick={() => setIsDriftOpen(false)}
-                style={{ background: 'none', border: 'none', cursor: 'pointer', color: 'var(--color-muted)' }}
-              >
-                <X size={20} />
-              </button>
-            </div>
-
-            {driftLoading ? (
-              <div style={{ textAlign: 'center', padding: '50px', color: 'var(--color-muted)' }}>
-                <RefreshCw size={26} className="animate-spin" style={{ margin: '0 auto 10px' }} />
-                Computing Levey-Jennings variance metrics and %CV...
-              </div>
-            ) : driftReports.length === 0 ? (
-              <div style={{ textAlign: 'center', padding: '40px', color: 'var(--color-muted)' }}>
-                No completed numerical assay readings available for statistical analysis.
-              </div>
-            ) : (
-              <div style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
-                {driftReports.map((r, idx) => (
-                  <div key={idx} className="card" style={{ padding: '16px 20px', display: 'flex', flexDirection: 'column', gap: '12px' }}>
-                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start' }}>
-                      <div>
-                        <div style={{ fontSize: '15px', fontWeight: 700, color: 'var(--color-ink)' }}>
-                          {r.test_type}
-                        </div>
-                        <div style={{ fontSize: '12px', color: 'var(--color-muted)' }}>
-                          Unit: <strong className="font-mono">{r.measurement_unit || 'N/A'}</strong> · Runs Recorded: <strong>{r.run_count}</strong>
-                        </div>
-                      </div>
-
-                      <div>
-                        <span className={`badge ${
-                          r.control_status === 'STABLE' ? 'badge-success' :
-                          r.control_status === 'MARGINAL' ? 'badge-warning' :
-                          r.control_status === 'DRIFT_DETECTED' ? 'badge-danger' : 'badge-neutral'
-                        }`} style={{ fontSize: '12px', padding: '4px 10px' }}>
-                          {r.control_status.replace(/_/g, ' ')}
-                        </span>
-                      </div>
-                    </div>
-
-                    <div style={{
-                      display: 'grid',
-                      gridTemplateColumns: 'repeat(5, 1fr)',
-                      gap: '8px',
-                      backgroundColor: 'var(--color-background)',
-                      padding: '12px',
-                      borderRadius: 'var(--radius-control)',
-                      fontSize: '11px',
-                      textAlign: 'center',
-                    }}>
-                      <div>
-                        <div style={{ color: 'var(--color-muted)' }}>Mean (μ)</div>
-                        <div className="font-mono" style={{ fontSize: '14px', fontWeight: 700, color: 'var(--color-ink)' }}>{r.mean_value.toFixed(2)}</div>
-                      </div>
-                      <div>
-                        <div style={{ color: 'var(--color-muted)' }}>Std Dev (σ)</div>
-                        <div className="font-mono" style={{ fontSize: '14px', fontWeight: 700, color: 'var(--color-ink)' }}>{r.std_deviation.toFixed(3)}</div>
-                      </div>
-                      <div>
-                        <div style={{ color: 'var(--color-muted)' }}>%CV Precision</div>
-                        <div className="font-mono" style={{ fontSize: '14px', fontWeight: 700, color: r.coeff_of_variation_pct < 5 ? 'var(--color-teal)' : 'var(--color-warning)' }}>
-                          {r.coeff_of_variation_pct.toFixed(1)}%
-                        </div>
-                      </div>
-                      <div>
-                        <div style={{ color: 'var(--color-muted)' }}>Latest (z-score)</div>
-                        <div className="font-mono" style={{ fontSize: '14px', fontWeight: 700, color: 'var(--color-ink)' }}>
-                          {r.latest_reading?.toFixed(2)} ({r.latest_z_score?.toFixed(1)}σ)
-                        </div>
-                      </div>
-                      <div>
-                        <div style={{ color: 'var(--color-muted)' }}>Westgard Alarms</div>
-                        <div className="font-mono" style={{ fontSize: '14px', fontWeight: 700, color: r.action_count_3sigma > 0 ? 'var(--color-danger)' : 'var(--color-teal)' }}>
-                          {r.action_count_3sigma} (3σ) / {r.warning_count_2sigma} (2σ)
-                        </div>
-                      </div>
-                    </div>
-
-                    <div style={{ fontSize: '12px', color: 'var(--color-muted)', display: 'flex', alignItems: 'center', gap: '6px' }}>
-                      <Activity size={14} color="var(--color-teal)" />
-                      <span>{r.recommended_action}</span>
-                    </div>
-                  </div>
-                ))}
-
-                <div style={{ display: 'flex', justifyContent: 'flex-end', marginTop: '10px' }}>
-                  <button
-                    type="button"
-                    className="btn btn-secondary"
-                    onClick={() => setIsDriftOpen(false)}
-                  >
-                    Close Analytics
-                  </button>
                 </div>
               </div>
             )}

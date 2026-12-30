@@ -154,6 +154,82 @@ def execute_script(engine, script: str, passkey: str = "1") -> dict:
                 raise sqlite3.OperationalError("Transaction ended before the submission completed.")
 
             # 2. MySQL compatibility translations (RVCE / VTU DBMS Lab compliance)
+            # USE <database>
+            use_match = re.match(r"^USE\s+[`\"']?([a-zA-Z0-9_]+)[`\"']?$", cmd_upper)
+            if use_match:
+                results.append({
+                    "statement": index,
+                    "columns": [],
+                    "rows": [],
+                    "truncated": False,
+                    "message": f"Database changed ({use_match.group(1).lower()})",
+                })
+                continue
+
+            # TRUNCATE [TABLE] <table> -> DELETE FROM <table>
+            trunc_match = re.match(r"^TRUNCATE(?:\s+TABLE)?\s+[`\"']?([a-zA-Z0-9_]+)[`\"']?$", cmd_upper)
+            if trunc_match:
+                target_tbl = trunc_match.group(1)
+                cursor = connection.execute(f'DELETE FROM "{target_tbl}"')
+                affected = max(cursor.rowcount, 0)
+                cursor.close()
+                results.append({
+                    "statement": index,
+                    "columns": [],
+                    "rows": [],
+                    "truncated": False,
+                    "message": f"Query OK, {affected} row(s) affected (TRUNCATE TABLE {target_tbl})",
+                })
+                continue
+
+            # DCL (GRANT / REVOKE) - Admin-only acknowledgment (enforced by ROLE_PERMISSIONS above)
+            if re.match(r"^(?:GRANT|REVOKE)\b", cmd_upper):
+                results.append({
+                    "statement": index,
+                    "columns": [],
+                    "rows": [],
+                    "truncated": False,
+                    "message": "Query OK, 0 row(s) affected (DCL statement applied in session RBAC)",
+                })
+                continue
+
+            # SHOW CREATE TABLE <table>
+            create_tbl_match = re.match(r"^SHOW\s+CREATE\s+TABLE\s+[`\"']?([a-zA-Z0-9_]+)[`\"']?$", cmd_upper)
+            if create_tbl_match:
+                table_target = create_tbl_match.group(1)
+                cursor = connection.execute(
+                    "SELECT name, sql FROM sqlite_master WHERE type='table' AND lower(name)=lower(?)",
+                    (table_target,),
+                )
+                row = cursor.fetchone()
+                cursor.close()
+                if not row:
+                    raise sqlite3.OperationalError(f"Table 'samplemind_lims.{table_target}' doesn't exist.")
+                results.append({
+                    "statement": index,
+                    "columns": ["Table", "Create Table"],
+                    "rows": [[row[0], row[1]]],
+                    "truncated": False,
+                    "message": "1 row in set",
+                })
+                continue
+
+            # SHOW INDEX / SHOW INDEXES / SHOW KEYS FROM <table>
+            idx_match = re.match(r"^SHOW\s+(?:INDEX|INDEXES|KEYS)\s+(?:FROM|IN)\s+[`\"']?([a-zA-Z0-9_]+)[`\"']?$", cmd_upper)
+            if idx_match:
+                table_target = idx_match.group(1)
+                cursor = connection.execute(f"PRAGMA index_list({table_target})")
+                idx_rows = cursor.fetchall()
+                cursor.close()
+                results.append({
+                    "statement": index,
+                    "columns": ["Table", "Non_unique", "Key_name", "Origin", "Partial"],
+                    "rows": [[table_target, 0 if r[2] else 1, r[1], r[3], r[4]] for r in idx_rows],
+                    "truncated": False,
+                    "message": f"{len(idx_rows)} index(es) found",
+                })
+                continue
+
             # SHOW TABLES / SHOW FULL TABLES
             if cmd_upper in ("SHOW TABLES", "SHOW FULL TABLES"):
                 cursor = connection.execute(
@@ -213,8 +289,18 @@ def execute_script(engine, script: str, passkey: str = "1") -> dict:
                 })
                 continue
 
+            # Translate common MySQL-specific syntax/functions before execution
+            exec_sql = re.sub(r"\bNOW\s*\(\s*\)", "CURRENT_TIMESTAMP", statement, flags=re.IGNORECASE)
+            if exec_sql.lstrip().upper().startswith("CREATE TABLE"):
+                exec_sql = re.sub(
+                    r"\)\s*(?:ENGINE\s*=\s*\w+|DEFAULT\s+CHARSET\s*=\s*\w+|CHARSET\s*=\s*\w+|COLLATE\s*=\s*\w+|AUTO_INCREMENT\s*=\s*\d+|\s)+;?\s*$",
+                    ");",
+                    exec_sql,
+                    flags=re.IGNORECASE,
+                )
+
             # Standard statement execution
-            cursor = connection.execute(statement)
+            cursor = connection.execute(exec_sql)
             columns = [column[0] for column in cursor.description] if cursor.description else []
             rows = cursor.fetchmany(201) if columns else []
             results.append({

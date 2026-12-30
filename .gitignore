@@ -50,6 +50,7 @@ venv.bak/
 *.db-journal
 *.db-wal
 *.db-shm
+!samplemind.db
 pgdata/
 
 # Machine Learning artifacts & heavy training data
@@ -88,6 +89,7 @@ htmlcov/
 Thumbs.db
 desktop.ini
 
-# Local project runtime
-.runtime/
+# Local project runtime (keep demo evidence.json tracked)
+.runtime/*
+!.runtime/evidence.json
 .npm-cache/

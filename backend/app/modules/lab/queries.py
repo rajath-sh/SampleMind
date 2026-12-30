@@ -386,14 +386,13 @@ ORDER BY assay_count DESC, s.sample_code""",
     "Builds a reusable count per specimen before joining back to inventory. COALESCE shows zero for specimens with no assay rows.")
 
 GROUPS = {
-    "Selection and sorting": ("assays", "exceptions", "ancient_age"),
-    "Joins": ("inventory", "storage_orphan", "three_way_join"),
-    "Aggregation and HAVING": ("storage", "group_by_having", "conditional_aggregation"),
-    "Nested subqueries": ("nested_in_not_in", "stored_tested_in", "above_test_mean"),
-    "Correlated subqueries": ("correlated_greater_than_avg", "correlated_exists", "not_nested_in_not"),
-    "Universal conditions": ("division", "all_completed", "all_usage_assayed"),
-    "Set operations": ("lineage_union", "test_usage_intersect", "unused_except"),
-    "Advanced SQL": ("ancestry", "window_ranking", "assay_rollup_cte"),
+    "Selection and sorting": ("assays", "exceptions"),
+    "Joins": ("inventory", "storage_orphan"),
+    "Aggregation and HAVING": ("storage", "group_by_having"),
+    "Nested subqueries": ("nested_in_not_in", "stored_tested_in"),
+    "Correlated subqueries": ("correlated_greater_than_avg", "correlated_exists"),
+    "Universal conditions": ("division", "all_completed"),
+    "Set operations": ("lineage_union", "unused_except"),
 }
 QUERIES = {
     key: (*QUERIES[key][:5], category, "", QUERIES[key][7])

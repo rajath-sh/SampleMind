@@ -256,20 +256,43 @@ async def live_news(
         return result
 
 
+def _build_local_synthesis(topic: str, articles: list[dict]) -> str:
+    """Build a 2-paragraph synthesis from the live incoming articles when Gemini is unavailable."""
+    top_titles = [a.get("title", "").strip() for a in articles[:4] if a.get("title")]
+    locations = []
+    for a in articles[:12]:
+        loc = (a.get("city") or a.get("country") or "").strip()
+        if loc and loc not in locations:
+            locations.append(loc)
+        if len(locations) >= 4:
+            break
+
+    headline_snippet = "; ".join(top_titles[:3]) if top_titles else "recent biobanking and ancient DNA studies"
+    loc_snippet = ", ".join(locations) if locations else "global biorepository and paleogenomic hubs"
+
+    para1 = (
+        f"Current research wires for {topic} ({len(articles)} indexed reports) highlight active developments across "
+        f"{loc_snippet}, led by findings such as {headline_snippet}. Together, these reports point to steady progress "
+        f"in stabilizing degraded biological matrices, improving library preparation efficiency for low-input extracts, "
+        f"and standardizing cross-institutional metadata exchange."
+    )
+    para2 = (
+        f"For SampleMind laboratory operations, these trends reinforce the importance of strict chain-of-custody "
+        f"logging, temperature-monitored -80°C and -196°C cryogenic storage, and rigorous pre-sequencing QC (NanoDrop, "
+        f"Qubit, and PCR verification) before committing irreplaceable skeletal or tissue fractions to downstream "
+        f"aliquoting and high-throughput sequencing."
+    )
+    return f"{para1}\n\n{para2}"
+
+
 @router.post("/summarize")
 async def summarize_domain_news(req: SummarizeRequest):
     """
     Uses Google Gemini AI to generate a scientific synthesis of the live incoming headlines.
     """
     if not settings.GEMINI_API_KEY:
-        # Fallback intelligent summary if Gemini key is not configured
         return {
-            "summary": (
-                f"Synthetic Laboratory Synthesis for '{req.topic}': Global scientific literature indicates "
-                "rapid advancements in specimen preservation protocols, tighter contamination controls for degraded "
-                "ancient skeletal fractions, and expanded deployment of automated telemetry across liquid nitrogen "
-                "cryo-storage units. Peer-reviewed data highlights improved recovery yields for ancient genomes."
-            ),
+            "summary": _build_local_synthesis(req.topic, req.articles),
             "model": "rule-based-fallback",
         }
 
@@ -278,20 +301,26 @@ async def summarize_domain_news(req: SummarizeRequest):
         f"You are the Chief Scientific Officer of SampleMind (an ancient genomics and biobanking laboratory). "
         f"Analyze these current live headlines for the research domain '{req.topic}':\n\n"
         f"{headlines}\n\n"
-        "Provide a concise, 2-3 paragraph executive summary outlining:\n"
-        "1. Key scientific breakthroughs or logistical trends observed.\n"
-        "2. Direct relevance to laboratory sample management, cold-chain integrity (-196°C), or ancient DNA extraction.\n"
-        "Keep the tone authoritative, scientific, and clear. Avoid generic filler."
+        "Write an executive synthesis in exactly 2 well-developed paragraphs (around 150-220 words total):\n"
+        "Paragraph 1: Summarize the key scientific breakthroughs, excavation findings, or methodological trends in these headlines.\n"
+        "Paragraph 2: Explain the direct operational relevance to laboratory sample management, cold-chain integrity (-80°C / -196°C), "
+        "chain-of-custody tracking, or ancient DNA extraction & QC.\n"
+        "Keep the tone authoritative, scientific, and clear. Avoid bullet points or generic filler."
     )
 
     request_payload = {
         "contents": [{"role": "user", "parts": [{"text": prompt}]}],
-        "generationConfig": {"maxOutputTokens": 600, "temperature": 0.3},
+        "generationConfig": {"maxOutputTokens": 700, "temperature": 0.3},
     }
 
-    models_to_try = [settings.GEMINI_MODEL, "gemini-3.5-flash-lite", "gemini-3.8-flash", "gemini-3.5-flash"]
+    models_to_try = [
+        settings.GEMINI_MODEL,
+        "gemini-2.5-flash",
+        "gemini-2.0-flash",
+        "gemini-2.0-flash-lite",
+    ]
     seen = set()
-    candidate_models = [m for m in models_to_try if not (m in seen or seen.add(m))]
+    candidate_models = [m for m in models_to_try if m and not (m in seen or seen.add(m))]
 
     for target_model in candidate_models:
         try:
@@ -311,10 +340,7 @@ async def summarize_domain_news(req: SummarizeRequest):
             continue
 
     return {
-        "summary": (
-            f"Laboratory Intelligence Summary for {req.topic}: Current research emphasizes automated specimen tracking, "
-            "rigorous cold-chain custody verification, and enhanced high-throughput sequencing of ancient bone extracts."
-        ),
+        "summary": _build_local_synthesis(req.topic, req.articles),
         "model": "fallback",
     }
 

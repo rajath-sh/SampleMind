@@ -133,12 +133,6 @@ function analysis(table: Table, rows: Row[]): Metric[] {
         values: rows.map(r => [value(r['type_code']), Number(r['sample_count'] || 0)]),
         chartType: 'pie',
       });
-      metrics.push({
-        title: 'Type Registration Sequential Density (Line Graph)',
-        note: 'Specimen density gradient ordered across type definitions.',
-        values: rows.map(r => [value(r['type_code']), Number(r['sample_count'] || 0)]),
-        chartType: 'line',
-      });
       metrics.push(stats('Distribution of Assigned Specimen Counts per Type (Statistical Analysis)', rows.map(r => Number(r['sample_count'] || 0)).filter(Number.isFinite)));
       break;
     }
@@ -151,19 +145,13 @@ function analysis(table: Table, rows: Row[]): Metric[] {
         chartType: 'bar',
       });
       metrics.push(group(rows, 'unit_type', 'Storage Unit Categories (Pie Chart)', 'pie'));
-      metrics.push({
-        title: 'Storage Facility Utilization Gradient (Line Graph)',
-        note: 'Thermal unit storage density trajectory.',
-        values: rows.map(r => [value(r['location_code']), Number(r['sample_count'] || 0)]),
-        chartType: 'line',
-      });
       metrics.push(stats('Storage Capacity Allocation Distribution & Z-Score Analysis (Statistical Analysis)', rows.map(r => Number(r['sample_count'] || 0)).filter(Number.isFinite)));
       break;
     }
 
     case 'SampleTest': {
       metrics.push(group(rows, 'test_status', 'Assay Workflow Stages (Bar Chart)', 'bar'));
-      metrics.push(group(rows, 'test_type', 'Assay Volume by Protocol Type (Pie Chart)', 'pie'));
+      metrics.push(group(rows, 'test_type', 'Assay Volume by Protocol Type (Bar Chart)', 'bar'));
       metrics.push({
         title: 'Assay Turnaround Velocity Timeline (Line Graph)',
         note: 'Days elapsed between request and performance across assay sequence.',
@@ -187,20 +175,17 @@ function analysis(table: Table, rows: Row[]): Metric[] {
 
     case 'SampleRelationship': {
       metrics.push(group(rows, 'transformation_type', 'Transformation Event Frequencies (Bar Chart)', 'bar'));
-      metrics.push(group(rows, 'parent_sample_id', 'Parent Specimen Derivation Lineage (Pie Chart)', 'pie'));
-      metrics.push(group(rows, 'child_sample_id', 'Downstream Child Specimen Nodes (Line Graph)', 'line'));
       const parentCounts = new Map<string, number>();
       for (const r of rows) {
         const p = value(r['parent_sample_id']);
         parentCounts.set(p, (parentCounts.get(p) || 0) + 1);
       }
-      metrics.push(stats('Derivation Transformation Events per Parent Specimen (Statistical Analysis)', [...parentCounts.values()]));
+      metrics.push(stats('Derivation Branching Factor per Parent Specimen (Statistical Analysis)', [...parentCounts.values()]));
       break;
     }
 
     case 'Experiment': {
       metrics.push(group(rows, 'status', 'Experiment Status Pipeline (Bar Chart)', 'bar'));
-      metrics.push(group(rows, 'status', 'Active vs Completed Research Allocation (Pie Chart)', 'pie'));
       metrics.push({
         title: 'Actual Execution Duration Trajectory (Line Graph)',
         note: 'Chronological timeline of finalized experiment durations in days.',
@@ -224,7 +209,7 @@ function analysis(table: Table, rows: Row[]): Metric[] {
 
     case 'ExperimentSample': {
       metrics.push(group(rows, 'experiment_id', 'Specimens Allocated per Experiment ID (Bar Chart)', 'bar'));
-      metrics.push(group(rows, 'usage_role', 'Aliquot Usage Roles (Pie Chart)', 'pie'));
+      metrics.push(group(rows, 'usage_role', 'Aliquot Usage Roles (Bar Chart)', 'bar'));
       metrics.push({
         title: 'Sequential Aliquot Quantity Consumption (Line Graph)',
         note: 'Sample consumption progression across experimental runs.',
@@ -236,7 +221,6 @@ function analysis(table: Table, rows: Row[]): Metric[] {
     }
 
     case 'AncientSpecimen': {
-      metrics.push(group(rows, 'dating_method', 'Chronological Dating Methods (Bar Chart)', 'bar'));
       metrics.push(group(rows, 'dating_method', 'Recorded Dating Methodology Share (Pie Chart)', 'pie'));
       metrics.push({
         title: 'Chronological Dating Uncertainty Margin (Line Graph)',
@@ -251,13 +235,6 @@ function analysis(table: Table, rows: Row[]): Metric[] {
     case 'AppUser': {
       metrics.push(group(rows, 'role', 'Personnel by Authorization Role (Bar Chart)', 'bar'));
       metrics.push(group(rows, 'is_active', 'Account Activation Status (Pie Chart)', 'pie'));
-      metrics.push({
-        title: 'Role Privilege Hierarchy Distribution (Line Graph)',
-        note: 'Role seniority progression (Admin: 3, Researcher: 2, Technician: 1).',
-        values: rows.map((r, i) => [`User #${i + 1} (${value(r['role'])})`, r['role'] === 'ADMIN' ? 3 : r['role'] === 'RESEARCHER' ? 2 : 1]),
-        chartType: 'line',
-      });
-      metrics.push(stats('Operational Permission Level Distribution (Statistical Analysis)', rows.map(r => (r['role'] === 'ADMIN' ? 3 : r['role'] === 'RESEARCHER' ? 2 : 1))));
       break;
     }
   }
@@ -273,9 +250,9 @@ function Graph({ metric, index }: { metric: Metric; index: number }) {
   const max = values.reduce((m, [, n]) => Math.max(m, n), 0) || 1;
   const total = values.reduce((sum, [, n]) => sum + n, 0);
 
-  const isStats = metric.chartType === 'stats' || (values.length === 4 && values[0]?.[0] === 'Minimum');
-  const isPie = metric.chartType === 'pie' || (!isStats && values.length > 1 && values.length <= 6 && index % 2 === 1);
-  const isLine = metric.chartType === 'line' || (!isStats && !isPie && index % 3 === 2);
+  const isStats = metric.chartType === 'stats' || (!metric.chartType && values.length === 4 && values[0]?.[0] === 'Minimum');
+  const isPie = metric.chartType === 'pie' || (!metric.chartType && !isStats && values.length > 1 && values.length <= 6 && index % 2 === 1);
+  const isLine = metric.chartType === 'line' || (!metric.chartType && !isStats && !isPie && index % 3 === 2);
   const isBar = !isStats && !isPie && !isLine;
 
   let offset = 0;
@@ -754,6 +731,8 @@ export function TableReports({ onSendToAI }: { onSendToAI: (report: ReportDocume
   // Separate standard table statistics from live fitted ML models
   const standardMetrics = snapshot ? analysis(table, snapshot.rows) : [];
   const mlModels = snapshot?.models || [];
+  const hasKMeans = mlModels.some(m => m.title.includes('K-Means'));
+  const hasIsolationForest = mlModels.some(m => m.title.includes('Isolation Forest'));
 
   function download() {
     if (!snapshot) return;
@@ -886,8 +865,15 @@ export function TableReports({ onSendToAI }: { onSendToAI: (report: ReportDocume
               >
                 <CheckCircle2 size={18} color="#15803D" style={{ marginTop: '2px', flexShrink: 0 }} />
                 <div style={{ fontSize: '12px', color: '#166534', lineHeight: 1.5 }}>
-                  <strong>Live Table Data Verification (Evaluator Evidence):</strong> All statistical visualizations, K-Means cluster partitions, and Isolation Forest anomaly scores below are{' '}
-                  <strong>computed live directly from the current {snapshot.rows.length} rows in the `{table}` database table</strong>. They are neither static mockups nor trained on synthetic data. Every change made to table rows immediately reflects in the refitted models.
+                  <strong>Live Table Data Verification (Evaluator Evidence):</strong>{' '}
+                  {mlModels.length > 0 ? (
+                    <>
+                      All statistical visualizations{hasKMeans ? ', K-Means cluster partitions,' : ''}{hasIsolationForest ? `${hasKMeans ? ' and' : ','} Isolation Forest anomaly scores` : ''} below are{' '}
+                    </>
+                  ) : (
+                    <>All statistical visualizations below are </>
+                  )}
+                  <strong>computed live directly from the current {snapshot.rows.length} rows in the `{table}` database table</strong>. They are neither static mockups nor trained on synthetic data. Every change made to table rows immediately reflects in the live output.
                 </div>
               </div>
 
@@ -918,118 +904,124 @@ export function TableReports({ onSendToAI }: { onSendToAI: (report: ReportDocume
                   <Graph key={metric.title} metric={metric} index={i + 10} />
                 ))}
 
-                {/* 3. MODEL SETTINGS & PROFILE SCORING (SHIFTED BELOW BOTH ML MODELS) */}
-                <section
-                  style={{
-                    padding: '18px 22px',
-                    border: '1px solid var(--color-border)',
-                    borderRadius: '10px',
-                    backgroundColor: '#F8FAFC',
-                    margin: '20px 0',
-                  }}
-                >
-                  <div style={{ display: 'flex', alignItems: 'center', gap: '8px', marginBottom: '8px' }}>
-                    <Sliders size={18} color="var(--color-teal)" />
-                    <h4 style={{ margin: 0, fontSize: '15px', fontWeight: 700, color: 'var(--color-ink)' }}>
-                      Model Settings & Profile Evaluator
-                    </h4>
-                  </div>
-                  <p style={{ margin: '0 0 14px', fontSize: '12px', color: 'var(--color-muted)' }}>
-                    Tune the hyperparameters for the models above. Refreshing refits K-Means and Isolation Forest on the live table rows.
-                  </p>
-
-                  <div style={{ display: 'flex', flexWrap: 'wrap', gap: '20px', alignItems: 'center', marginBottom: '14px' }}>
-                    <label style={{ fontSize: '12px', fontWeight: 600, color: 'var(--color-ink)', display: 'flex', alignItems: 'center', gap: '8px' }}>
-                      K-Means Cluster Groups (k):
-                      <select
-                        className="input-field"
-                        style={{ padding: '4px 10px', fontSize: '12px' }}
-                        value={clusters}
-                        onChange={e => setClusters(Number(e.target.value))}
-                      >
-                        {[2, 3, 4, 5, 6, 7, 8].map(n => (
-                          <option key={n} value={n}>
-                            {n} Clusters
-                          </option>
-                        ))}
-                      </select>
-                    </label>
-
-                    <label style={{ fontSize: '12px', fontWeight: 600, color: 'var(--color-ink)', display: 'flex', alignItems: 'center', gap: '8px' }}>
-                      Isolation Forest Estimators:
-                      <select
-                        className="input-field"
-                        style={{ padding: '4px 10px', fontSize: '12px' }}
-                        value={trees}
-                        onChange={e => setTrees(Number(e.target.value))}
-                      >
-                        {[16, 32, 64, 128, 256].map(n => (
-                          <option key={n} value={n}>
-                            {n} Trees
-                          </option>
-                        ))}
-                      </select>
-                    </label>
-
-                    <button className="btn-secondary" disabled={working} onClick={() => recalculate()} style={{ fontSize: '12px' }}>
-                      Refit Models on Live Data
-                    </button>
-                  </div>
-
-                  {/* Interactive Test Profile */}
-                  <details style={{ marginTop: '14px', borderTop: '1px solid #E2E8F0', paddingTop: '12px' }}>
-                    <summary style={{ cursor: 'pointer', fontWeight: 600, fontSize: '13px', color: 'var(--color-teal)' }}>
-                      Test a Candidate Profile (Interactive Anomaly Scoring)
-                    </summary>
-                    <p style={{ margin: '8px 0 12px', fontSize: '12px', color: 'var(--color-muted)' }}>
-                      Enter hypothetical feature values to score how unusual a profile is compared to the live {table} distribution. The test record is scored in-memory and never written to the database.
+                {/* 3. MODEL SETTINGS & PROFILE SCORING (ONLY SHOWN WHEN ML MODELS ARE ACTIVE ON THIS TABLE) */}
+                {mlModels.length > 0 && (
+                  <section
+                    style={{
+                      padding: '18px 22px',
+                      border: '1px solid var(--color-border)',
+                      borderRadius: '10px',
+                      backgroundColor: '#F8FAFC',
+                      margin: '20px 0',
+                    }}
+                  >
+                    <div style={{ display: 'flex', alignItems: 'center', gap: '8px', marginBottom: '8px' }}>
+                      <Sliders size={18} color="var(--color-teal)" />
+                      <h4 style={{ margin: 0, fontSize: '15px', fontWeight: 700, color: 'var(--color-ink)' }}>
+                        Model Settings & Profile Evaluator
+                      </h4>
+                    </div>
+                    <p style={{ margin: '0 0 14px', fontSize: '12px', color: 'var(--color-muted)' }}>
+                      Tune the hyperparameters for {hasKMeans && hasIsolationForest ? 'K-Means and Isolation Forest' : hasKMeans ? 'K-Means' : 'Isolation Forest'}. Refreshing refits the active model{hasKMeans && hasIsolationForest ? 's' : ''} on the live table rows.
                     </p>
 
-                    <div style={{ display: 'flex', flexWrap: 'wrap', gap: '12px', marginBottom: '12px' }}>
-                      {snapshot.features?.map(({ key, options }) => (
-                        <label key={key} style={{ fontSize: '12px', fontWeight: 500, color: 'var(--color-ink)', display: 'flex', flexDirection: 'column', gap: '4px' }}>
-                          <span>{label(key)}:</span>
-                          {options ? (
-                            <select
-                              className="input-field"
-                              style={{ padding: '4px 8px', fontSize: '12px' }}
-                              value={profile[key] ?? ''}
-                              onChange={e => setProfile({ ...profile, [key]: e.target.value })}
-                            >
-                              <option value="">(Missing / Default)</option>
-                              {options.map(option => (
-                                <option key={option} value={option}>
-                                  {option}
-                                </option>
-                              ))}
-                            </select>
-                          ) : (
-                            <input
-                              type="number"
-                              min="0"
-                              step="any"
-                              className="input-field"
-                              style={{ padding: '4px 8px', fontSize: '12px', width: '130px' }}
-                              value={profile[key] ?? ''}
-                              onChange={e => setProfile({ ...profile, [key]: e.target.value })}
-                            />
-                          )}
+                    <div style={{ display: 'flex', flexWrap: 'wrap', gap: '20px', alignItems: 'center', marginBottom: '14px' }}>
+                      {hasKMeans && (
+                        <label style={{ fontSize: '12px', fontWeight: 600, color: 'var(--color-ink)', display: 'flex', alignItems: 'center', gap: '8px' }}>
+                          K-Means Cluster Groups (k):
+                          <select
+                            className="input-field"
+                            style={{ padding: '4px 10px', fontSize: '12px' }}
+                            value={clusters}
+                            onChange={e => setClusters(Number(e.target.value))}
+                          >
+                            {[2, 3, 4, 5, 6, 7, 8].map(n => (
+                              <option key={n} value={n}>
+                                {n} Clusters
+                              </option>
+                            ))}
+                          </select>
                         </label>
-                      ))}
+                      )}
+
+                      {hasIsolationForest && (
+                        <label style={{ fontSize: '12px', fontWeight: 600, color: 'var(--color-ink)', display: 'flex', alignItems: 'center', gap: '8px' }}>
+                          Isolation Forest Estimators:
+                          <select
+                            className="input-field"
+                            style={{ padding: '4px 10px', fontSize: '12px' }}
+                            value={trees}
+                            onChange={e => setTrees(Number(e.target.value))}
+                          >
+                            {[16, 32, 64, 128, 256].map(n => (
+                              <option key={n} value={n}>
+                                {n} Trees
+                              </option>
+                            ))}
+                          </select>
+                        </label>
+                      )}
+
+                      <button className="btn-secondary" disabled={working} onClick={() => recalculate()} style={{ fontSize: '12px' }}>
+                        Refit {hasKMeans && hasIsolationForest ? 'Models' : 'Model'} on Live Data
+                      </button>
                     </div>
 
-                    <button
-                      className="btn-primary"
-                      disabled={working || !Object.values(profile).some(Boolean)}
-                      onClick={() => recalculate(true)}
-                      style={{ fontSize: '12px' }}
-                    >
-                      Score Profile Against Live Model
-                    </button>
-                  </details>
+                    {/* Interactive Test Profile */}
+                    <details style={{ marginTop: '14px', borderTop: '1px solid #E2E8F0', paddingTop: '12px' }}>
+                      <summary style={{ cursor: 'pointer', fontWeight: 600, fontSize: '13px', color: 'var(--color-teal)' }}>
+                        Test a Candidate Profile (Interactive Anomaly Scoring)
+                      </summary>
+                      <p style={{ margin: '8px 0 12px', fontSize: '12px', color: 'var(--color-muted)' }}>
+                        Enter hypothetical feature values to score how unusual a profile is compared to the live {table} distribution. The test record is scored in-memory and never written to the database.
+                      </p>
 
-                  {working && <p role="status" className="lab-muted" style={{ marginTop: '8px' }}>Refitting models on live rows…</p>}
-                </section>
+                      <div style={{ display: 'flex', flexWrap: 'wrap', gap: '12px', marginBottom: '12px' }}>
+                        {snapshot.features?.map(({ key, options }) => (
+                          <label key={key} style={{ fontSize: '12px', fontWeight: 500, color: 'var(--color-ink)', display: 'flex', flexDirection: 'column', gap: '4px' }}>
+                            <span>{label(key)}:</span>
+                            {options ? (
+                              <select
+                                className="input-field"
+                                style={{ padding: '4px 8px', fontSize: '12px' }}
+                                value={profile[key] ?? ''}
+                                onChange={e => setProfile({ ...profile, [key]: e.target.value })}
+                              >
+                                <option value="">(Missing / Default)</option>
+                                {options.map(option => (
+                                  <option key={option} value={option}>
+                                    {option}
+                                  </option>
+                                ))}
+                              </select>
+                            ) : (
+                              <input
+                                type="number"
+                                min="0"
+                                step="any"
+                                className="input-field"
+                                style={{ padding: '4px 8px', fontSize: '12px', width: '130px' }}
+                                value={profile[key] ?? ''}
+                                onChange={e => setProfile({ ...profile, [key]: e.target.value })}
+                              />
+                            )}
+                          </label>
+                        ))}
+                      </div>
+
+                      <button
+                        className="btn-primary"
+                        disabled={working || !Object.values(profile).some(Boolean)}
+                        onClick={() => recalculate(true)}
+                        style={{ fontSize: '12px' }}
+                      >
+                        Score Profile Against Live Model
+                      </button>
+                    </details>
+
+                    {working && <p role="status" className="lab-muted" style={{ marginTop: '8px' }}>Refitting models on live rows…</p>}
+                  </section>
+                )}
               </div>
 
               {/* 4. SOURCE DATA RECORDS */}

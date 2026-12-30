@@ -30,9 +30,9 @@ TABLE_ML_PURPOSE = {
         "requiring chain-of-custody review or physical verification."
     ),
     "SampleType": (
-        "Specimen Category Utilization Modeling",
-        "Groups specimen types by current inventory density. Isolation Forest pinpoints under-utilized "
-        "or heavily over-allocated specimen classes across the biobank."
+        "Static Reference Lookup (No ML Applied)",
+        "SampleType is a small static lookup table of specimen categories (e.g., DNA-EXT, BLOOD). "
+        "Unsupervised clustering and anomaly detection are omitted here."
     ),
     "StorageLocation": (
         "Storage Infrastructure & Capacity Optimization",
@@ -45,14 +45,14 @@ TABLE_ML_PURPOSE = {
         "with excessive delays or outlier failure clusters that indicate instrument drift."
     ),
     "SampleRelationship": (
-        "Derivation & Lineage Branching Analysis",
-        "Groups sample parent-child derivation events. Flags complex or deep lineage trees with unusually "
-        "high transformation counts that risk ancient DNA shearing."
+        "Graph / DAG Lineage Edges (No ML Applied)",
+        "SampleRelationship stores parent-child derivation edges (DAG). Graph traversal and cycle "
+        "validation apply here rather than unsupervised clustering or anomaly detection."
     ),
     "Experiment": (
-        "Research Protocol Timeline & Delay Detection",
-        "Clusters experiments by planned vs. actual duration. Outlier analysis pinpoints stalled research "
-        "protocols or experiments with unexpected operational lag."
+        "Protocol Metadata Registry (No ML Applied)",
+        "Experiment stores protocol codes, statuses, and schedule dates. Unsupervised clustering "
+        "and anomaly detection are omitted here."
     ),
     "ExperimentSample": (
         "Specimen Consumption & Depletion Profiling",
@@ -65,14 +65,21 @@ TABLE_ML_PURPOSE = {
         "identifies specimens with wide margin errors or extreme Pleistocene ages needing secondary dating."
     ),
     "AppUser": (
-        "User Access & Role Allocation Governance",
-        "Groups laboratory personnel by role and activation status. Outlier detection flags unusual "
-        "permission distributions or inactive accounts retaining privileges."
+        "User Role & Access Registry (No ML Applied)",
+        "AppUser manages laboratory accounts, roles, and active status. Unsupervised clustering "
+        "and anomaly detection are omitted here."
     ),
 }
 
 
+# Tables where unsupervised ML is omitted (static lookup, graph edges, or auth/metadata)
+NO_ML_TABLES = {"SampleType", "SampleRelationship", "Experiment", "AppUser"}
+ISOLATION_ONLY_TABLES = {"SampleTest", "ExperimentSample"}
+
+
 def model_metrics(name, rows, clusters=3, trees=64, profile=None):
+    if name in NO_ML_TABLES:
+        return []
     from collections import Counter
     from numbers import Number
     import numpy as np
@@ -152,18 +159,18 @@ def model_metrics(name, rows, clusters=3, trees=64, profile=None):
     largest = sorted(range(len(rows)), key=lambda i: (-scores[i], i))[:min(8, len(rows))]
     feature_note = f" Trained directly on live '{name}' table data ({len(rows)} records). Features: {', '.join(fields)}. " + purpose_desc
 
-    metrics = [
-        {
+    metrics = []
+    if name not in ISOLATION_ONLY_TABLES:
+        metrics.append({
             "title": titles[0],
             "note": f"Partitions live table rows into {k} natural operational groupings. {feature_note}",
             "values": group_values,
-        },
-        {
-            "title": titles[1],
-            "note": f"Evaluates each row against {trees} random decision trees to detect operational irregularities. Higher score = more anomalous. {feature_note}",
-            "values": [[f"Row #{i+1} ({', '.join(str(rows[i].get(f, '')) for f in fields[:2])})", round(float(scores[i]), 4)] for i in largest],
-        },
-    ]
+        })
+    metrics.append({
+        "title": titles[1],
+        "note": f"Evaluates each row against {trees} random decision trees to detect operational irregularities. Higher score = more anomalous. {feature_note}",
+        "values": [[f"Row #{i+1} ({', '.join(str(rows[i].get(f, '')) for f in fields[:2])})", round(float(scores[i]), 4)] for i in largest],
+    })
 
     if profile:
         candidate = {}
@@ -185,11 +192,15 @@ def model_metrics(name, rows, clusters=3, trees=64, profile=None):
                 val = next(row[key] for row in rows if str(row.get(key)) == val)
             candidate[key] = val
         encoded = vectorizer.transform([encode(candidate)])
-        cluster = int(grouping.predict(encoded)[0]) + 1
         score = float(-forest.score_samples(encoded)[0])
+        if name in ISOLATION_ONLY_TABLES:
+            profile_note = f"Evaluated against live {name} distribution. Isolation anomaly score: {score:.4f}."
+        else:
+            cluster = int(grouping.predict(encoded)[0]) + 1
+            profile_note = f"Evaluated against live {name} distribution: Assigned to Cluster {cluster}. Isolation anomaly score: {score:.4f}."
         metrics.append({
             "title": "Interactive Profile Evaluation",
-            "note": f"Evaluated against live {name} distribution: Assigned to Cluster {cluster}. Isolation anomaly score: {score:.4f}.",
+            "note": profile_note,
             "values": [["Anomaly score", round(score, 4)]],
         })
 
